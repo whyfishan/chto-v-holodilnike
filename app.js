@@ -243,7 +243,9 @@
     const steps = d.steps.map((s, i) => `${i + 1}. ${s}`).join('\n');
     return `🍲 ${d.name} — ${minutes(d.time)}\n\nПродукты:\n${ings}\n+ соль, перец, масло — по вкусу\n\nКак готовить:\n${steps}`;
   }
-  const listText = (title, names) => `🛒 ${title}\n\n${names.map((n) => '• ' + n).join('\n')}`;
+  // Готовое сообщение «купи, пожалуйста…» — без ссылки, чтобы человеку не нужно было ничего открывать
+  const listText = (names, forWhat) =>
+    `Привет! Купи, пожалуйста, по дороге 🛒\n\n${names.map((n) => '• ' + n).join('\n')}${forWhat ? `\n\nЭто для: ${forWhat}` : ''}`;
 
   // Кнопка «Поделиться»: на телефоне — системное меню (Телеграм, WhatsApp, ВК…),
   // на компьютере — раскрываются кнопки Телеграм / WhatsApp / Скопировать
@@ -274,11 +276,16 @@
       box.querySelector('.share__btn').addEventListener('click', async () => {
         const p = getPayload(kind);
         if (canNativeShare()) {
-          try { await navigator.share({ title: p.title, text: p.text, url: p.url }); } catch (e) { /* отменили */ }
+          const data = { title: p.title, text: p.text };
+          if (p.url) data.url = p.url;
+          try { await navigator.share(data); } catch (e) { /* отменили */ }
           return;
         }
         const full = p.text + (p.url ? '\n\n' + p.url : '');
-        opts.querySelector('[data-to="tg"]').href = `https://t.me/share/url?url=${encodeURIComponent(p.url || siteURL())}&text=${encodeURIComponent(p.text)}`;
+        // Телеграм: если ссылки нет — весь текст идёт прямо в поле сообщения, без превью сайта
+        opts.querySelector('[data-to="tg"]').href = p.url
+          ? `https://t.me/share/url?url=${encodeURIComponent(p.url)}&text=${encodeURIComponent(p.text)}`
+          : `https://t.me/share/url?url=${encodeURIComponent(p.text)}`;
         opts.querySelector('[data-to="wa"]').href = `https://wa.me/?text=${encodeURIComponent(full)}`;
         opts.querySelector('[data-to="copy"]').onclick = (e) => copyText(full, e.currentTarget);
         opts.hidden = !opts.hidden;
@@ -315,8 +322,8 @@
           <div class="recipe__meta"><span class="pill">${catName(d.cat)}</span><span class="pill">⏱ ${minutes(d.time)}</span><span class="pill">${d.ing.length} ${plural(d.ing.length, 'продукт', 'продукта', 'продуктов')}</span>${isHalal(d) ? '<span class="pill pill--halal" title="Без свинины, колбас и желатина"><b lang="ar">حلال</b> Халяль</span>' : ''}</div>
           <p>${d.desc}</p>
           <div class="share-row">
+            ${miss.length ? shareBlockHTML('list', '🛒 Попросить купить') : ''}
             ${shareBlockHTML('recipe', 'Поделиться рецептом')}
-            ${miss.length ? shareBlockHTML('list', 'Отправить список покупок') : ''}
           </div>
         </div>
       </div>
@@ -335,7 +342,7 @@
       ${NUTRITION[d.id] && NUTRITION[d.id].fact ? `<div class="fact"><span class="fact__icon" aria-hidden="true">💡</span><div><b>Интересный факт</b><p>${NUTRITION[d.id].fact}</p></div></div>` : ''}
     </div>`;
     wireShare($('#modalBody'), (kind) => kind === 'list'
-      ? { title: 'Список покупок', text: listText(`Купить для «${d.name}»:`, miss), url: dishURL(d) }
+      ? { title: 'Купи, пожалуйста', text: listText(miss, `«${d.name}»`), url: '' }
       : { title: d.name, text: recipeText(d), url: dishURL(d) });
     const back = $('#backToWeek');
     if (back) back.addEventListener('click', openWeek);
@@ -362,8 +369,11 @@
 
   // Кандидаты: подходят под фильтры, сначала те, что можно приготовить сразу, потом — с докупкой.
   // Внутри одинаковых — случайный порядок, чтобы меню было разным.
+  // Не полноценный ужин — гарниры и перекусы в меню на неделю не берём
+  const NOT_DINNER = ['fri', 'sendvich', 'naggetsy', 'kutaby'];
+  const isDinner = (d) => DINNER_CATS.includes(d.cat) && !NOT_DINNER.includes(d.id);
   function weekCandidates() {
-    return DISHES.filter((d) => DINNER_CATS.includes(d.cat) && passFilters(d))
+    return DISHES.filter((d) => isDinner(d) && passFilters(d))
       .map((d) => ({ d, m: missingOf(d).length, r: Math.random() }))
       .sort((a, b) => a.m - b.m || a.r - b.r)
       .map((x) => x.d);
@@ -396,6 +406,8 @@
 
   function openWeek() {
     if (!week.length) buildWeek();
+    // в сохранённом раньше меню могли остаться гарниры (фри и т. п.) — меняем их на нормальный ужин
+    if (week.some((id) => { const d = DISHES.find((x) => x.id === id); return !d || !isDinner(d); })) buildWeek();
     const dishes = week.map((id) => DISHES.find((d) => d.id === id)).filter(Boolean);
     const shop = weekShopping(dishes);
     const fNote = filters.size ? ' Учтены включённые фильтры.' : '';
@@ -422,7 +434,7 @@
         <h3>Список покупок на неделю</h3>
         ${shop.length
           ? `<ul class="week__list">${shop.map((s) => `<li><span><b>${s.name}</b><small>для: ${s.for_.join(', ')}</small></span>${shopsHTML(s.name)}</li>`).join('')}</ul>
-             <div class="share-row">${shareBlockHTML('week', 'Отправить список покупок')}</div>`
+             <div class="share-row">${shareBlockHTML('week', '🛒 Попросить купить')}</div>`
           : '<p class="week__hint">Всё есть — докупать ничего не нужно 🎉</p>'}
       </div>
       <div class="share-row">
@@ -435,7 +447,7 @@
     body.querySelectorAll('[data-swap]').forEach((b) => b.addEventListener('click', () => { replaceDay(+b.dataset.swap); openWeek(); }));
     $('#weekRebuild').addEventListener('click', () => { buildWeek(); openWeek(); });
     wireShare(body, (kind) => kind === 'week'
-      ? { title: 'Список покупок на неделю', text: listText('Купить на неделю:', shop.map((s) => s.name)), url: siteURL() }
+      ? { title: 'Купи, пожалуйста', text: listText(shop.map((s) => s.name), 'меню на неделю'), url: '' }
       : { title: 'Меню на неделю', text: '📅 Меню на неделю\n\n' + dishes.map((d, i) => `${DAYS[i]} — ${d.name}`).join('\n'), url: siteURL() });
     showModal();
   }
