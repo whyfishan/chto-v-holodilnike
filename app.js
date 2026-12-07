@@ -122,7 +122,7 @@
     return `<article class="card" tabindex="0" role="button" data-dish="${d.id}" aria-label="Открыть рецепт: ${esc(d.name)}">
       <span class="card__tag">${catName(d.cat)}</span>
       <span class="card__time">${minutes(d.time)}</span>
-      <div class="card__img"><img src="img/${d.id}.jpg" alt="${esc(d.name)}" loading="lazy"></div>
+      <div class="card__img"><img src="img/${d.id}.jpg?v=9" alt="${esc(d.name)}" loading="lazy"></div>
       <h4>${d.name}</h4>
       <p>${d.desc}</p>
       ${NUTRITION[d.id] ? `<span class="card__kcal">≈ ${kcalOf(NUTRITION[d.id])} ккал на 100 г</span>` : ''}
@@ -315,7 +315,7 @@
     $('#modalBody').innerHTML = `<div class="recipe">
       ${opts.back ? '<button type="button" class="link recipe__back" id="backToWeek">← К меню на неделю</button>' : ''}
       <div class="recipe__top">
-        <div class="recipe__img"><img src="img/${d.id}.jpg" alt="${esc(d.name)}"></div>
+        <div class="recipe__img"><img src="img/${d.id}.jpg?v=9" alt="${esc(d.name)}"></div>
         <div>
           <p class="eyebrow"><i></i>${CUISINES[d.cui]}</p>
           <h2 id="mTitle">${d.name}</h2>
@@ -423,7 +423,7 @@
         return `<li class="week__day">
           <span class="week__dname">${DAYS[i]}</span>
           <button type="button" class="week__dish" data-open="${d.id}">
-            <img src="img/${d.id}.jpg" alt="">
+            <img src="img/${d.id}.jpg?v=9" alt="">
             <span><b>${d.name}</b><small>${catName(d.cat)} · ${minutes(d.time)}${NUTRITION[d.id] ? ' · ≈ ' + kcalOf(NUTRITION[d.id]) + ' ккал' : ''}</small></span>
           </button>
           <span class="week__st ${m ? 'miss' : 'ok'}">${m ? 'докупить: ' + m : '✓ всё есть'}</span>
