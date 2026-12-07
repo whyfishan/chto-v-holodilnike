@@ -165,7 +165,62 @@
         <b>${byId[id].name}</b> — откроется ещё ${n} ${plural(n, 'блюдо', 'блюда', 'блюд')}</a>`).join('')}</div>`;
   }
 
+  // ----- поиск блюда -----
+  // Сначала ищем в названии: точно → по основе слова («курица» ~ «курицей») → с одной опечаткой.
+  // Отдельно — блюда, где слово есть в составе, разделе, кухне или описании.
+  let dishQuery = '';
+  const wordsOf = (s) => norm(s).split(/[^a-zа-я0-9]+/).filter(Boolean);
+  const stem = (w) => (w.length >= 6 ? w.slice(0, -2) : w.length === 5 ? w.slice(0, -1) : w);
+  // не больше одной ошибки: лишняя, пропущенная, другая буква или две соседние переставлены
+  function nearly(a, b) {
+    if (Math.abs(a.length - b.length) > 1) return false;
+    let i = 0;
+    while (i < a.length && a[i] === b[i]) i++;
+    return a.slice(i + 1) === b.slice(i + 1) || a.slice(i) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i)
+      || (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
+  }
+  function searchDishes(query) {
+    let q = wordsOf(query);
+    if (q.length > 1) q = q.filter((w, i) => w.length > 2 || i === q.length - 1); // «с», «по», «и» не важны
+    if (!q.length) return { names: [], other: [] };
+    const all = (test, text) => { const ws = wordsOf(text); return q.every((w) => ws.some((t) => test(t, w))); };
+    const starts = (t, w) => t.startsWith(w);
+    const has = (t, w) => (w.length > 2 ? t.includes(w) : t.startsWith(w)); // «бургер» найдёт и чизбургер
+    const byStem = (t, w) => t.startsWith(stem(w));
+    const typo = (t, w) => t.startsWith(w) || (w.length > 2 && [-1, 0, 1].some((k) => nearly(t.slice(0, w.length + k), w)));
+    const find = (test) => DISHES.filter((d) => all(test, d.name));
+    let names = find(has);
+    names = [...names.filter((d) => all(starts, d.name)), ...names.filter((d) => !all(starts, d.name))];
+    if (!names.length) names = find(byStem);
+    const about = (d) => [d.name, d.desc, catName(d.cat), CUISINES[d.cui], ...d.ing.map((i) => byId[i].name)].join(' ');
+    const other = q.join('').length > 2 ? DISHES.filter((d) => !names.includes(d) && all(byStem, about(d))) : [];
+    if (!names.length && !other.length) names = find(typo);
+    return { names, other };
+  }
+  function renderSearch() {
+    const { names, other } = searchDishes(dishQuery);
+    const n = names.length + other.length;
+    $('#resultsHint').textContent = n
+      ? `Нашли ${n} ${plural(n, 'блюдо', 'блюда', 'блюд')}. Ищем среди всех ${DISHES.length}${filters.size ? ', фильтры не учитываются' : ''}.`
+      : 'Ничего не нашли.';
+    const cards = (list) => `<div class="cards">${list.map((d) => cardHTML(d, selected.size && missingOf(d).length <= 2 ? 'match' : 'all')).join('')}</div>`;
+    const reset = '<button type="button" class="link" data-reset-search>Показать все блюда</button>';
+    $('#results').innerHTML = !n
+      ? `<div class="nothing"><b>Такого блюда пока нет</b>Попробуй написать короче или по-другому, например «суп» или «курица».<br>${reset}</div>`
+      : (names.length ? `<div class="block">${cards(names)}</div>` : '')
+        + (other.length ? `<div class="block"><div class="block__head"><h3>${names.length ? 'Ещё <em>подходит</em>' : 'Вот что <em>подходит</em>'}</h3><span>по составу или разделу</span></div>${cards(other)}</div>` : '')
+        + `<p class="search-reset">${reset}</p>`;
+  }
+  function setDishQuery(v) {
+    dishQuery = v.trim();
+    if (!dishQuery) $('#dishSearch').value = '';
+    renderResults();
+  }
+
   function renderResults() {
+    // во время поиска прячем разделы, фильтры и меню на неделю, чтобы найденное было сразу под строкой
+    document.getElementById('блюда').classList.toggle('searching', !!dishQuery);
+    if (dishQuery) { renderSearch(); return; }
     const inCat = (d) => activeCat === 'all' || d.cat === activeCat;
     const out = $('#results');
     const pool = DISHES.filter(passFilters);
@@ -238,8 +293,66 @@
   const dishURL = (d) => `${siteURL()}#r=${d.id}`;
   const missingNames = (d) => missingOf(d).map((pid) => byId[pid].name);
 
+  // ----- подробный рецепт: порции, плита, «Коротко / Подробно» (данные — в details.js) -----
+  const COOK_KEY = 'holodilnik-gotovka';
+  const cook = { mode: 'full', stove: 'any' };
+  try {
+    const s = JSON.parse(localStorage.getItem(COOK_KEY) || '{}') || {};
+    if (s.mode === 'short') cook.mode = 'short';
+    if (Object.keys(STOVES).includes(s.stove)) cook.stove = s.stove;
+  } catch (e) { /* ничего */ }
+  const saveCook = () => { try { localStorage.setItem(COOK_KEY, JSON.stringify(cook)); } catch (e) { /* ничего */ } };
+  const portions = {}; // блюдо → сколько порций выбрано (до перезагрузки страницы)
+  const portionsOf = (d) => portions[d.id] || DETAILS[d.id].base;
+  const MAX_PORTIONS = 12;
+  const minPortions = (det) => (det.base >= 6 && det.step === 1 ? 2 : det.step); // суп, плов и салат на одного не готовят
+  const numText = (n) => {
+    const r = Math.max(0.5, Math.round(n * 2) / 2);
+    return r === 0.5 ? '½' : r % 1 ? Math.floor(r) + '½' : String(r);
+  };
+  // [сколько, единица, пометка, вес штуки] → «400 г (≈ 4 шт.)» с учётом порций
+  function amountText([base, unit, , piece], d, pid) {
+    if (!base) return unit;
+    const n = base * portionsOf(d) / DETAILS[d.id].base;
+    if (unit === 'г' || unit === 'мл') {
+      // мелочь вроде дрожжей — точно до грамма, остальное округляем
+      const r = n < 12 ? Math.max(1, Math.round(n)) : n < 100 ? Math.round(n / 5) * 5 : Math.round(n / 10) * 10;
+      const big = r >= 1000 ? `${String(Math.round(r / 50) / 20).replace('.', ',')} ${unit === 'г' ? 'кг' : 'л'}` : `${r} ${unit}`;
+      return big + (piece && n / piece >= 0.3 ? ` (≈ ${numText(n / piece)} шт.)` : '');
+    }
+    if (pid === 'eggs') return `${Math.ceil(n)} ${unit}`; // пол-яйца не бывает
+    if (unit === 'пучок') { // бывает и половина: «½ пучка», «1½ пучка»
+      const h = Math.max(0.5, Math.round(n * 2) / 2);
+      return `${numText(h)} ${h % 1 ? 'пучка' : plural(h, 'пучок', 'пучка', 'пучков')}`;
+    }
+    const forms = {
+      'зубчик': ['зубчик', 'зубчика', 'зубчиков'], 'головка': ['головка', 'головки', 'головок'],
+      'ломтик': ['ломтик', 'ломтика', 'ломтиков'], 'лист': ['лист', 'листа', 'листов'],
+    }[unit];
+    if (forms) { const k = Math.max(1, Math.round(n)); return `${k} ${plural(k, ...forms)}`; }
+    // ложки: до четверти, а меньше столовой — в чайных (1 ст. л. = 3 ч. л.), иначе соль округлится и выйдет пересол
+    const [k, u] = unit === 'ст. л.' && n < 0.99 ? [n * 3, 'ч. л.'] : [n, unit];
+    const quarters = Math.max(1, Math.round(k * 4));
+    return `${Math.floor(quarters / 4) || ''}${['', '¼', '½', '¾'][quarters % 4]} ${u}`;
+  }
+  // в пометках {g250} — граммы, {e2} — яйца: тоже пересчитываются на порции
+  const noteText = (s, d) => (s || '').replace(/\{([ge])(\d+)\}/g, (m, k, v) => (k === 'g' ? amountText([+v, 'г'], d) : String(Math.ceil(v * portionsOf(d) / DETAILS[d.id].base))));
+  const qtyText = (q, d, pid) => amountText(q, d, pid) + (q[2] ? `, ${noteText(q[2], d)}` : '');
+  const qtyHTML = (q, d, pid) => `<span class="qty"><b>${amountText(q, d, pid)}</b>${q[2] ? `<small>${noteText(q[2], d)}</small>` : ''}</span>`;
+  // счётчик порций: «4 порции = 12 блинов, по 3 шт. на человека» или «6 порций, по 350 г»
+  function portionsText({ out }, n) {
+    const left = `<b>${n}</b> ${plural(n, 'порция', 'порции', 'порций')}`;
+    if (typeof out === 'string') return `${left}<small>${out}</small>`;
+    const k = n * out[0];
+    return `${left} = <b class="portions__out">${k} ${plural(k, ...out.slice(1, 4))}</b><small>${out[4] || `по ${out[0]} шт. на человека`}</small>`;
+  }
+  const heatText = (s) => s.replace(/\{(low|mid|high)\}/g, (m, k) => STOVES[cook.stove][k]);
+  const segHTML = (label, attr, items, cur) => `<div class="seg" role="group" aria-label="${label}">${items.map(([v, t]) =>
+    `<button type="button" data-${attr}="${v}" aria-pressed="${v === cur}">${t}</button>`).join('')}</div>`;
+
   function recipeText(d) {
-    const ings = d.ing.map((pid) => '• ' + byId[pid].name + (isOptional(d, pid) ? ' (по желанию)' : '')).join('\n');
+    const det = DETAILS[d.id];
+    const ings = d.ing.map((pid) => '• ' + byId[pid].name + (det ? ' — ' + qtyText(det.q[pid], d, pid) : '') + (isOptional(d, pid) ? ' (по желанию)' : '')).join('\n');
     const steps = d.steps.map((s, i) => `${i + 1}. ${s}`).join('\n');
     return `🍲 ${d.name} — ${minutes(d.time)}\n\nПродукты:\n${ings}\n+ соль, перец, масло — по вкусу\n\nКак готовить:\n${steps}`;
   }
@@ -303,14 +416,19 @@
       const p = byId[pid];
       const have = selected.has(pid);
       const opt = isOptional(d, pid);
+      const qty = DETAILS[d.id] ? qtyHTML(DETAILS[d.id].q[pid], d, pid) : '';
       const optTag = opt
         ? `<small class="opt">${HARAM.includes(pid) ? 'по желанию · для халяль не добавляй' : 'по желанию'}</small>`
         : '';
-      if (!hasAny) return `<li class="have${opt ? ' optional' : ''}"><span class="mark">•</span><span>${p.name}</span>${optTag}</li>`;
-      if (have) return `<li class="have"><span class="mark">✓</span><span>${p.name}</span>${optTag}</li>`;
-      if (opt) return `<li class="optional"><span class="mark">–</span><span>${p.name}</span>${optTag}</li>`;
-      return `<li class="need"><span class="mark">✕</span><span>${p.name}</span>${shopsHTML(p.name)}</li>`;
+      if (!hasAny) return `<li class="have${opt ? ' optional' : ''}"><span class="mark">•</span><span>${p.name}</span>${qty}${optTag}</li>`;
+      if (have) return `<li class="have"><span class="mark">✓</span><span>${p.name}</span>${qty}${optTag}</li>`;
+      if (opt) return `<li class="optional"><span class="mark">–</span><span>${p.name}</span>${qty}${optTag}</li>`;
+      return `<li class="need"><span class="mark">✕</span><span>${p.name}</span>${qty}${shopsHTML(p.name)}</li>`;
     }).join('');
+    const det = DETAILS[d.id];
+    const full = det && cook.mode === 'full';
+    const n = det && portionsOf(d);
+    const steps = full ? det.steps.map(heatText) : d.steps;
     const miss = hasAny ? missingNames(d) : [];
     $('#modalBody').innerHTML = `<div class="recipe">
       ${opts.back ? '<button type="button" class="link recipe__back" id="backToWeek">← К меню на неделю</button>' : ''}
@@ -331,12 +449,29 @@
       <div class="recipe__cols">
         <div>
           <h3>Продукты</h3>
+          ${det ? `<div class="portions" role="group" aria-label="Порции">
+            <button type="button" data-por="-1" aria-label="Меньше порций"${n <= minPortions(det) ? ' disabled' : ''}>−</button>
+            <span aria-live="polite">${portionsText(det, n)}</span>
+            <button type="button" data-por="1" aria-label="Больше порций"${n + det.step > MAX_PORTIONS ? ' disabled' : ''}>+</button>
+          </div>` : ''}
           <ul class="ings">${ings}</ul>
-          <p class="staple">+ соль, перец, сахар, масло и вода — по вкусу</p>
+          ${det ? !det.extra.length ? '' : `<p class="staple staple--head">Обычно есть дома:</p><ul class="ings ings--home">${det.extra.map(([name, ...q]) =>
+            `<li><span class="mark">•</span><span>${name}</span>${qtyHTML(q, d)}</li>`).join('')}</ul>`
+          : '<p class="staple">+ соль, перец, сахар, масло и вода — по вкусу</p>'}
+
         </div>
         <div>
           <h3>Как готовить</h3>
-          <ol class="steps">${d.steps.map((s) => `<li><span>${s}</span></li>`).join('')}</ol>
+          ${det ? segHTML('Вид рецепта', 'mode', [['full', 'Подробно'], ['short', 'Коротко']], cook.mode) : ''}
+          ${full ? `<div class="stove">
+            ${det.steps.some((s) => /\{(low|mid|high)\}/.test(s)) ? `<div class="stove__row"><span>Моя плита:</span>${segHTML('Моя плита', 'stove', ['gas', 'electro', 'induction'].map((k) => [k, STOVES[k].name]), cook.stove)}</div>
+            <p>${STOVES[cook.stove].note}</p>` : ''}
+            ${det.oven ? `<p>Духовка: ${det.oven} °C. С обдувом (конвекцией) ставь ${det.oven - 20} °C. В газовой без градусов ставь ${det.oven < 170 ? 'слабый' : det.oven > 200 ? 'сильный' : 'средний'} огонь и чаще смотри на цвет.</p>` : ''}
+          </div>` : ''}
+          <ol class="steps">${steps.map((s) => `<li><span>${s}</span></li>`).join('')}</ol>
+          ${full ? `<div class="tips"><b>Чтобы точно получилось</b><ul>${det.tips.map((t) => `<li>${t}</li>`).join('')}</ul>
+            <p>Все плиты греют по-разному, поэтому минуты примерные. Смотри на цвет и мягкость.</p></div>` : ''}
+
         </div>
       </div>
       ${NUTRITION[d.id] && NUTRITION[d.id].fact ? `<div class="fact"><span class="fact__icon" aria-hidden="true">💡</span><div><b>Интересный факт</b><p>${NUTRITION[d.id].fact}</p></div></div>` : ''}
@@ -344,6 +479,23 @@
     wireShare($('#modalBody'), (kind) => kind === 'list'
       ? { title: 'Купи, пожалуйста', text: listText(miss, `«${d.name}»`), url: '' }
       : { title: d.name, text: recipeText(d), url: dishURL(d) });
+    // порции, плита и вид рецепта: перерисовываем, но остаёмся на том же месте
+    const rerender = (attr, val) => {
+      const top = $('#modal').scrollTop;
+      openRecipe(id, opts);
+      $('#modal').scrollTop = top;
+      const b = $(`#modalBody [data-${attr}="${val}"]`);
+      if (b) b.focus({ preventScroll: true });
+    };
+    $('#modalBody').querySelectorAll('[data-por]').forEach((b) => b.addEventListener('click', () => {
+      portions[id] = n + Number(b.dataset.por) * det.step;
+      rerender('por', b.dataset.por);
+    }));
+    ['mode', 'stove'].forEach((k) => $('#modalBody').querySelectorAll(`[data-${k}]`).forEach((b) => b.addEventListener('click', () => {
+      cook[k] = b.dataset[k];
+      saveCook();
+      rerender(k, b.dataset[k]);
+    })));
     const back = $('#backToWeek');
     if (back) back.addEventListener('click', openWeek);
     showModal();
@@ -453,7 +605,8 @@
   }
 
   // ----- события -----
-  function update() { syncChips(); renderResults(); save(); }
+  // поменялись продукты — старый поиск блюда сбрасываем, чтобы он не прятал подбор
+  function update() { dishQuery = ''; $('#dishSearch').value = ''; syncChips(); renderResults(); save(); }
 
   $('#groups').addEventListener('click', (e) => {
     const c = e.target.closest('.chip');
@@ -463,6 +616,13 @@
     update();
   });
   $('#search').addEventListener('input', (e) => filterChips(e.target.value));
+  $('#dishSearch').addEventListener('input', (e) => setDishQuery(e.target.value));
+  $('#dishSearch').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); }); // спрятать клавиатуру телефона
+  // лупа в шапке: сразу к строке поиска, с какого бы места страницы ни нажали
+  $('#topFind').addEventListener('click', () => {
+    $('#dishSearch').focus({ preventScroll: true });
+    $('#dishSearchBox').scrollIntoView({ behavior: 'instant', block: 'start' });
+  });
   $('#clearBtn').addEventListener('click', () => { selected.clear(); update(); });
   $('#demoBtn').addEventListener('click', () => {
     selected = new Set(['potato', 'carrot', 'onion', 'beet', 'cabbage', 'beef', 'eggs', 'flour', 'milk', 'tomato', 'pasta', 'cheese', 'garlic', 'sourcream', 'butter', 'chicken', 'mince', 'rice', 'greens', 'cucumber']);
@@ -490,6 +650,7 @@
   });
   $('#results').addEventListener('click', (e) => {
     if (e.target.closest('.shop') || e.target.closest('.bestbuy')) return; // ссылки на магазин — не открываем рецепт
+    if (e.target.closest('[data-reset-search]')) { setDishQuery(''); $('#dishSearchBox').scrollIntoView({ behavior: 'instant', block: 'start' }); return; }
     const card = e.target.closest('.card');
     if (card) openRecipe(card.dataset.dish);
   });

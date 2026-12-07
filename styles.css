@@ -600,3 +600,37 @@ html .card__go, html .tg, html .top__counter, html .modal__close, html .btn {
   .week__dname { grid-area: name; } .week__swap { grid-area: swap; } .week__dish { grid-area: dish; } .week__st { grid-area: st; }
   .week h2 { font-size: 24px; }
 }
+
+/* ===== Подробный рецепт: порции, плита, советы ===== */
+.portions { display: inline-flex; align-items: center; gap: 12px; margin-bottom: 14px; padding: 4px; border: 1px solid var(--line); border-radius: 999px; font-size: 14px; }
+.portions span { min-width: 76px; text-align: center; }
+.portions button { width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--card-2); color: var(--accent); font-size: 20px; line-height: 1; }
+.portions button:disabled { opacity: .35; cursor: default; }
+.ings .qty { margin-left: auto; text-align: right; font-size: 13px; color: var(--text) !important; }
+.ings .qty b { white-space: nowrap; font-weight: 600; }
+.ings .qty small { display: block; font-size: 11px; color: var(--muted); }
+.ings--home .mark { color: var(--muted); }
+.recipe .staple--head { margin: 16px 0 8px; font-size: 12px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; }
+.seg button { border: 0; background: transparent; border-radius: 999px; padding: 8px 14px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: #161006; }
+.recipe__cols .seg { margin-bottom: 14px; }
+.stove { margin-bottom: 18px; }
+.stove__row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; }
+.stove .seg { margin-bottom: 0; }
+.stove p { font-size: 13px; line-height: 1.5; margin-top: 8px; }
+.tips { margin-top: 20px; padding: 14px 16px; border-radius: 14px; background: var(--card-2); font-size: 14px; }
+.tips b { color: var(--accent); }
+.tips ul { margin: 8px 0; padding-left: 18px; display: grid; gap: 6px; }
+.tips p { font-size: 12px; }
+
+/* ===== Поиск блюда ===== */
+.top__find { padding: 0; background: none; }
+.top__find + .top__counter { margin-left: -18px; }
+.search--dish { max-width: 560px; margin: 0 auto 24px; scroll-margin-top: 10px; }
+.search--dish input { font-size: 16px; } /* меньше 16px — айфон сам приближает страницу */
+.searching .tabs, .searching .filters, .searching .filters__note, .searching .weekbar { display: none; }
+.searching { min-height: 100vh; } /* страница не прыгает, когда найдено одно блюдо */
+.search-reset { text-align: center; margin: 20px 0 0; }
+.portions small { display: block; font-size: 12px; color: var(--muted); }
+.portions__out { color: var(--accent); white-space: nowrap; }

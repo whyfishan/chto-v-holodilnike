@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@500;600;700&family=Manrope:wght@400;500;600;700&family=Marck+Script&display=swap&subset=cyrillic" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=9">
+  <link rel="stylesheet" href="styles.css?v=10">
 </head>
 <body>
 
@@ -23,6 +23,7 @@
       <a href="#как">Как это работает</a>
       <a href="#связь">Связь</a>
     </nav>
+    <button class="top__counter top__find" id="topFind" type="button" aria-label="Найти блюдо" title="Найти блюдо"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></button>
     <a class="top__counter" href="#продукты" title="Выбрано продуктов">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm-2 8h14M9 5v2m0 6v3"/></svg>
       <b id="topCount">0</b>
@@ -45,7 +46,7 @@
       <ul class="perks">
         <li><b>97 блюд</b><span>супы, горячее, десерты</span></li>
         <li><b>4 кухни</b><span>русская, кавказская, итальянская, американская</span></li>
-        <li><b>Мини-рецепты</b><span>коротко и по шагам</span></li>
+        <li><b>Подробные рецепты</b><span>граммы, порции и советы</span></li>
       </ul>
     </div>
     <!-- «Башня» из ингредиентов борща: при прокрутке они падают в тарелку в конце страницы (borsch.js) -->
@@ -95,6 +96,11 @@
       <h2>Что можно <em>приготовить</em></h2>
       <p class="sub" id="resultsHint">Пока продукты не выбраны, показываем все блюда.</p>
     </div>
+
+    <label class="search search--dish" id="dishSearchBox">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+      <input id="dishSearch" type="search" enterkeyhint="search" placeholder="Найти блюдо, например «борщ»" aria-label="Найти блюдо" autocomplete="off">
+    </label>
 
     <div class="tabs" id="tabs" role="tablist"></div>
     <div class="filters" id="filters"></div>
@@ -176,8 +182,11 @@
 </dialog>
 
 <!-- ?v=… — номер версии: при каждом обновлении сайта увеличивать, чтобы браузеры брали свежие файлы -->
-<script src="data.js?v=9"></script>
-<script src="app.js?v=9"></script>
-<script src="borsch.js?v=9"></script>
+<script src="data.js?v=10"></script>
+<script src="details.js?v=10"></script>
+<script src="details-2.js?v=10"></script>
+<script src="details-3.js?v=10"></script>
+<script src="app.js?v=10"></script>
+<script src="borsch.js?v=10"></script>
 </body>
 </html>
